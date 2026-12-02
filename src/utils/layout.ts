@@ -17,7 +17,7 @@ export function estimateCardHeight(result: ChannelUsageResult): number {
       groupNames.add(metric.groupName);
     }
     metricsHeight += 42;
-    if (metric.totalDisplay) metricsHeight += 18;
+    if (metric.totalDisplay && result.channelId !== 'tencent-token') metricsHeight += 18;
     if (metric.subLabel) metricsHeight += 22;
   }
 

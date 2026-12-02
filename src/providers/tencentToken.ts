@@ -1,5 +1,5 @@
 import { ChannelUsageResult, ExtensionSettings } from '../types/usage';
-import { clampPercent } from '../utils/format';
+import { clampPercent, shanghaiDate } from '../utils/format';
 import { ChannelProvider, ProviderDeps } from './types';
 import { runInSiteTab } from './siteTab';
 
@@ -7,6 +7,23 @@ const TOKEN_ORIGIN = 'https://token.woa.com';
 const TOKEN_HOME_URL = `${TOKEN_ORIGIN}/`;
 const TOKEN_QUOTA_URL = `${TOKEN_ORIGIN}/api/query-quota?platform=all`;
 const LOGIN_MESSAGE = '鹅厂 Token未登录或会话已过期，请先在当前浏览器打开 token.woa.com 完成 OA 登录。';
+
+export function buildTencentUsageSummaryUrl(nowMs = Date.now()): string {
+  const date = shanghaiDate(nowMs);
+  return `${TOKEN_ORIGIN}/api/usage-summary?start_date=${date}&end_date=${date}&platform=all`;
+}
+
+export function parseTencentDailyCost(payload: unknown): number | undefined {
+  const body = asRecord(payload);
+  if (!body || body.success === false || !Array.isArray(body.data)) return undefined;
+  let total = 0;
+  for (const row of body.data) {
+    const cost = quotaNumber(asRecord(row)?.cost_cny_raw);
+    if (cost === undefined) return undefined;
+    total += cost;
+  }
+  return Number.isFinite(total) ? total : undefined;
+}
 
 // Service workers have no DOMParser. Only read the named meta tag, never store its token.
 export function extractTencentPageToken(html: string): string | undefined {
@@ -52,8 +69,13 @@ function baseResult(updatedAt: number): Omit<ChannelUsageResult, 'status' | 'met
 export function parseTencentTokenQuota(
   payload: unknown,
   updatedAt = Date.now(),
+  usagePayload?: unknown,
+  usageDate?: string,
 ): ChannelUsageResult {
-  const base = { ...baseResult(updatedAt), rawPayload: payload };
+  const base = {
+    ...baseResult(updatedAt),
+    rawPayload: usageDate ? { quota: payload, daily: usagePayload } : payload,
+  };
   const body = asRecord(payload);
   const errorResult = (errorMessage: string): ChannelUsageResult => ({
     ...base, status: 'error', metrics: [], errorMessage,
@@ -80,6 +102,7 @@ export function parseTencentTokenQuota(
     return errorResult('鹅厂 Token未返回有效的本月已用费用或额度，请稍后刷新。');
   }
   const usedPercent = clampPercent(rate ?? (total > 0 ? used / total * 100 : used > 0 ? 100 : 0));
+  const dailyCost = parseTencentDailyCost(usagePayload);
 
   return {
     ...base,
@@ -92,6 +115,12 @@ export function parseTencentTokenQuota(
       totalDisplay: formatRmb(total),
       remainingDisplay: formatRmb(Math.max(0, total - used)),
       statusBadge: total === 0 ? '无额度' : undefined,
+      dailyUsage: usageDate && dailyCost !== undefined ? {
+        date: usageDate,
+        usedDisplay: formatRmb(dailyCost),
+        usedPercent: total > 0 ? dailyCost / total * 100 : undefined,
+      } : undefined,
+      subLabel: usageDate && dailyCost === undefined ? '今日用量暂不可用，请稍后刷新。' : undefined,
       // query-quota supplies no reset timestamp; do not invent one.
     }],
   };
@@ -107,6 +136,7 @@ function isUnauthenticated(response: Response): boolean {
 // This function is serialized by chrome.scripting; keep it self-contained.
 export async function queryTencentQuotaInPage(): Promise<{
   status: number; payload?: unknown; error?: string;
+  usagePayload?: unknown; usageDate?: string;
 }> {
   if (location.origin !== 'https://token.woa.com') return { status: 401 };
   try {
@@ -128,7 +158,24 @@ export async function queryTencentQuotaInPage(): Promise<{
       return { status: 401 };
     }
     if (!response.ok) return { status: response.status };
-    return { status: response.status, payload: await response.json() };
+    const payload: unknown = await response.json();
+    const usageDate = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+    }).format(Date.now());
+    let usagePayload: unknown;
+    try {
+      const usage = await fetch(`/api/usage-summary?start_date=${usageDate}&end_date=${usageDate}&platform=all`, {
+        credentials: 'include', cache: 'no-store', redirect: 'manual',
+        headers: { accept: 'application/json', 'X-Page-Token': token },
+        signal: AbortSignal.timeout(15_000),
+      });
+      if (usage.ok && !usage.headers.get('content-type')?.includes('text/html')) {
+        usagePayload = await usage.json();
+      }
+    } catch {
+      // A daily summary failure must not discard the monthly quota.
+    }
+    return { status: response.status, payload, usagePayload, usageDate };
   } catch {
     return { status: 0, error: '鹅厂 Token页面查询失败，请打开看板后刷新。' };
   }
@@ -160,7 +207,8 @@ export const tencentTokenProvider: ChannelProvider = {
         if (response.status !== 200) {
           return { ...base, status: 'error', metrics: [], errorMessage: response.error ?? `鹅厂 Token页面请求失败 (HTTP ${response.status})` };
         }
-        return parseTencentTokenQuota(response.payload, base.updatedAt);
+        return parseTencentTokenQuota(response.payload, base.updatedAt,
+          response.usagePayload, response.usageDate ?? shanghaiDate(base.updatedAt));
       } catch {
         return {
           ...base, status: 'error', metrics: [],
@@ -196,7 +244,26 @@ export const tencentTokenProvider: ChannelProvider = {
       if (isUnauthenticated(response)) return recoverSession();
       if (!response.ok) throw new Error(`鹅厂 Token配额请求失败 (HTTP ${response.status})`);
       if (response.headers.get('content-type')?.includes('text/html')) return recoverSession();
-      return parseTencentTokenQuota(await response.json(), base.updatedAt);
+      const payload: unknown = await response.json();
+      const monthly = parseTencentTokenQuota(payload, base.updatedAt);
+      if (monthly.status !== 'ok') return monthly;
+      const usageDate = shanghaiDate(base.updatedAt);
+      try {
+        const usage = await fetchFn(buildTencentUsageSummaryUrl(base.updatedAt), {
+          method: 'GET', credentials: 'include', cache: 'no-store', redirect: 'manual',
+          headers: { accept: 'application/json', 'X-Page-Token': pageToken },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (isUnauthenticated(usage)) {
+          const recovered = await queryFromPage(true);
+          if (recovered?.status === 'ok' && recovered.metrics[0]?.dailyUsage) return recovered;
+        } else if (usage.ok && !usage.headers.get('content-type')?.includes('text/html')) {
+          return parseTencentTokenQuota(payload, base.updatedAt, await usage.json(), usageDate);
+        }
+      } catch {
+        // Keep monthly usage available when the daily endpoint is unavailable.
+      }
+      return parseTencentTokenQuota(payload, base.updatedAt, undefined, usageDate);
     } catch (error) {
       const recovered = await queryFromPage(true);
       if (recovered) return recovered;

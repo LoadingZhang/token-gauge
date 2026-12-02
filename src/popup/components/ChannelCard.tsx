@@ -129,7 +129,7 @@ export function ChannelCard({
 
               <div className="space-y-2">
                 {group.items.map((metric) => (
-                  <QuotaBar key={metric.id} metric={metric} />
+                  <QuotaBar key={metric.id} metric={metric} showAmounts={result.channelId !== 'tencent-token'} />
                 ))}
               </div>
             </div>

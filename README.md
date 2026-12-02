@@ -12,7 +12,7 @@
   - **Antigravity**：基于浏览器登录态 Cookie（`SAPISIDHASH` 鉴权）拉取 `GetUserQuotaSummary`，从官方客户端自动发现查询 API Key，按模型分组展示 5 小时窗口与周窗口配额，无需手动填写 Key。
   - **Gemini Web**：基于浏览器登录态读取用量页面内嵌的配额信息，展示订阅等级与 5 小时 / 周窗口配额池使用率，已捕获的 `GEMINI_WEB_GRAPHQL` 参数作为备用。
   - **腾讯云 TokenHub**：使用 TC3-HMAC-SHA256 签名直连 `DescribeTokenPlanPersonalPackage` 接口，支持 `TokenPlan 个人版`（`personal`）与 `TokenPlan 个人版 · 混元`（`personal-hunyuan`），并在设置页提供凭据连通性测试。
-  - **鹅厂 Token**：复用浏览器 OA 登录态，优先在后台获取首页中的临时 `X-Page-Token` 并直接调用 `query-quota?platform=all`，无需打开看板网页。后台会话不可用时才在已登录标签页内查询；没有可用标签页时通过临时后台标签页恢复查询并自动关闭。展示本月全部产品的费用额度使用百分比及人民币已用/剩余额度。百分比使用看板的 `personal.usage_rate`，不是原始 Token 数量占比；接口未提供重置时间时不展示倒计时。
+  - **鹅厂 Token**：复用浏览器 OA 登录态，优先在后台获取首页中的临时 `X-Page-Token` 并直接调用 `query-quota?platform=all`，无需打开看板网页。后台会话不可用时才在已登录标签页内查询；没有可用标签页时通过临时后台标签页恢复查询并自动关闭。展示本月全部产品的费用额度使用百分比，并在月度百分比前显示带底纹的「今日」百分比标签；不展示金额明细。今日费用汇总 `usage-summary` 返回的各模型 `cost_cny_raw`，按北京时间当天查询。月度百分比使用看板的 `personal.usage_rate`，不是原始 Token 数量占比；接口未提供重置时间时不展示倒计时。
 - **参数自动捕获（Auto-Capture）**：后台 Service Worker 会监听正常标签页对 Antigravity 与 Gemini Web 的请求，自动同步 `authUser`、`apiKey`、`querySignature`、`x-goog-ext-525001261-bin` 等动态参数，减少手动配置成本。
 - **个性化配置**：支持在设置页开启/关闭特定渠道、调整渠道展示顺序，所有配置与缓存均保存在本地 `chrome.storage.local`。
 - **开发者选项**：默认关闭，开启并保存后才显示渠道卡片中的「查看原始响应」折叠栏。
@@ -59,7 +59,7 @@ npm run dev
 - **鹅厂 Token**：在当前浏览器打开 `https://token.woa.com/` 完成 OA 登录后，刷新扩展即可查看，无需填写 API Key。该渠道默认开启，也可在设置中关闭或调整顺序。登录过期时提供登录入口；无限额度或额度隐藏时提示无法计算百分比。
 - **升级现有扩展**：构建后在扩展管理页重新加载 `dist/`，并允许扩展访问 `token.woa.com` 和 `www.gstatic.com`。新增 `scripting` 权限用于在看板页面内查询，Google 官方静态资源权限用于自动获取 Antigravity 查询参数。
 
-鹅厂 Token的正常刷新仅在后台进行两次 HTTP 请求：读取首页中的临时令牌，再调用配额 API，不需要打开标签页。配额接口会拒绝扩展后台生成的 `Sec-Fetch-Site: none`；DNR 规则仅对插件自身的这一配额请求移除该请求头，仍携带 OA Cookie 和 `X-Page-Token`。登录过期时仍需打开网页完成 OA 认证。
+鹅厂 Token 的正常刷新在后台进行三次 HTTP 请求：读取首页中的临时令牌，再查询月度配额和当天费用汇总，不需要打开标签页。配额接口会拒绝扩展后台生成的 `Sec-Fetch-Site: none`；DNR 规则仅对插件自身的配额和费用汇总请求移除该请求头，仍携带 OA Cookie 和 `X-Page-Token`。登录过期时仍需打开网页完成 OA 认证。
 
 ## 常用脚本
 

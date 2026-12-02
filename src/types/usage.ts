@@ -11,6 +11,11 @@ export interface QuotaMetric {
   usedDisplay?: string;
   remainingDisplay?: string;
   totalDisplay?: string;
+  dailyUsage?: {
+    date: string;
+    usedDisplay: string;
+    usedPercent?: number;
+  };
   resetAt?: string;
   statusBadge?: string;
   subLabel?: string;

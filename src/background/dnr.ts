@@ -1,6 +1,7 @@
 const RULE_ANTIGRAVITY_ORIGIN = 1001;
 const RULE_GEMINI_REFERER = 1002;
 const RULE_TENCENT_FETCH_METADATA = 1003;
+const RULE_TENCENT_DAILY_FETCH_METADATA = 1004;
 
 export async function ensureHeaderRules(): Promise<void> {
   if (!chrome.declarativeNetRequest) return;
@@ -63,10 +64,26 @@ export async function ensureHeaderRules(): Promise<void> {
         initiatorDomains: [extensionId],
       },
     },
+    {
+      id: RULE_TENCENT_DAILY_FETCH_METADATA,
+      priority: 1,
+      action: {
+        type: 'modifyHeaders' as chrome.declarativeNetRequest.RuleActionType,
+        requestHeaders: [{
+          header: 'Sec-Fetch-Site',
+          operation: 'remove' as chrome.declarativeNetRequest.HeaderOperation,
+        }],
+      },
+      condition: {
+        regexFilter: '^https://token\\.woa\\.com/api/usage-summary\\?start_date=[0-9]{4}-[0-9]{2}-[0-9]{2}&end_date=[0-9]{4}-[0-9]{2}-[0-9]{2}&platform=all$',
+        resourceTypes: ['xmlhttprequest' as chrome.declarativeNetRequest.ResourceType],
+        initiatorDomains: [extensionId],
+      },
+    },
   ];
 
   await chrome.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: [RULE_ANTIGRAVITY_ORIGIN, RULE_GEMINI_REFERER, RULE_TENCENT_FETCH_METADATA],
+    removeRuleIds: [RULE_ANTIGRAVITY_ORIGIN, RULE_GEMINI_REFERER, RULE_TENCENT_FETCH_METADATA, RULE_TENCENT_DAILY_FETCH_METADATA],
     addRules: rules,
   });
 }

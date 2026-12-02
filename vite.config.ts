@@ -11,6 +11,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: 'popup.html',
+        epd: 'epd.html',
       },
     },
   },

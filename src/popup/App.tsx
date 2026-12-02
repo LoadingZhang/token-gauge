@@ -1,4 +1,4 @@
-import { Activity, ArrowLeft, RefreshCw, Settings } from 'lucide-react';
+import { Activity, ArrowLeft, Monitor, RefreshCw, Settings } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { sortResultsByChannelOrder } from '../providers/registry';
 import {
@@ -131,6 +131,23 @@ export default function App() {
       productTypes,
     });
 
+  const handleOpenEpdPanel = async () => {
+    const url = chrome.runtime.getURL('epd.html');
+    try {
+      const tabs = await chrome.tabs.query({ url });
+      if (tabs.length > 0 && tabs[0].id !== undefined) {
+        await chrome.tabs.update(tabs[0].id, { active: true });
+        if (tabs[0].windowId !== undefined) {
+          await chrome.windows.update(tabs[0].windowId, { focused: true });
+        }
+        return;
+      }
+    } catch {
+      // Fallback to creating a new tab directly.
+    }
+    await chrome.tabs.create({ url });
+  };
+
   const orderedResults = useMemo(
     () => sortResultsByChannelOrder(results, settings.channelOrder),
     [results, settings.channelOrder],
@@ -189,6 +206,14 @@ export default function App() {
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${loadingAll ? 'animate-spin' : ''}`} />
                 刷新
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleOpenEpdPanel()}
+                title="墨水屏展示面板"
+                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 cursor-pointer"
+              >
+                <Monitor className="h-4 w-4" />
               </button>
               <button
                 type="button"

@@ -3,6 +3,12 @@ export function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
 
+export function shanghaiDate(nowMs = Date.now()): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).format(nowMs);
+}
+
 export function formatPercent(value: number): string {
   const clamped = clampPercent(value);
   if (clamped > 0 && clamped < 0.1) return '<0.1%';

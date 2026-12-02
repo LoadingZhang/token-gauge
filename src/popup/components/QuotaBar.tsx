@@ -6,10 +6,12 @@ import {
   formatCountdown,
   formatPercent,
   getUsageSeverity,
+  shanghaiDate,
 } from '../../utils/format';
 
 interface QuotaBarProps {
   metric: QuotaMetric;
+  showAmounts?: boolean;
 }
 
 const BAR_COLORS = {
@@ -24,7 +26,7 @@ const TEXT_COLORS = {
   danger: 'text-rose-600 dark:text-rose-400',
 };
 
-export function QuotaBar({ metric }: QuotaBarProps) {
+export function QuotaBar({ metric, showAmounts = true }: QuotaBarProps) {
   const pct = clampPercent(metric.usedPercent);
   const severity = getUsageSeverity(pct);
   const countdown = formatCountdown(metric.resetAt);
@@ -52,9 +54,23 @@ export function QuotaBar({ metric }: QuotaBarProps) {
             </span>
           )}
         </div>
-        <span className={`shrink-0 font-semibold tabular-nums ${TEXT_COLORS[severity]}`}>
-          {formatPercent(pct)}
-        </span>
+        <div className="flex shrink-0 items-center gap-2">
+          {metric.dailyUsage?.usedPercent !== undefined && (
+            <span
+              title="当日费用占本月总额度的百分比"
+              className="inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium tabular-nums text-sky-700 ring-1 ring-inset ring-sky-200/70 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800/60"
+            >
+              {metric.dailyUsage.date === shanghaiDate() ? '今日' : metric.dailyUsage.date}
+              {' '}
+              {metric.dailyUsage.usedPercent > 100
+                ? `${metric.dailyUsage.usedPercent.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%`
+                : formatPercent(metric.dailyUsage.usedPercent)}
+            </span>
+          )}
+          <span className={`shrink-0 font-semibold tabular-nums ${TEXT_COLORS[severity]}`}>
+            {formatPercent(pct)}
+          </span>
+        </div>
       </div>
 
       <div className="h-2 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
@@ -64,7 +80,7 @@ export function QuotaBar({ metric }: QuotaBarProps) {
         />
       </div>
 
-      {metric.totalDisplay && (
+      {showAmounts && metric.totalDisplay && (
         <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
           已用 <strong className="font-medium text-slate-700 dark:text-slate-200">{metric.usedDisplay}</strong>
           {' / '}

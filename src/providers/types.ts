@@ -11,6 +11,8 @@ export interface ProviderDeps {
   tencentPageQuery?: (createIfMissing: boolean) => Promise<{
     status: number;
     payload?: unknown;
+    usagePayload?: unknown;
+    usageDate?: string;
     error?: string;
   } | undefined>;
 }
