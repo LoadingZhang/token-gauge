@@ -10,6 +10,7 @@ import {
 
 interface QuotaBarProps {
   metric: QuotaMetric;
+  nowMs?: number;
 }
 
 const BAR_COLORS = {
@@ -24,10 +25,10 @@ const TEXT_COLORS = {
   danger: 'text-rose-600 dark:text-rose-400',
 };
 
-export function QuotaBar({ metric }: QuotaBarProps) {
+export function QuotaBar({ metric, nowMs }: QuotaBarProps) {
   const pct = clampPercent(metric.usedPercent);
   const severity = getUsageSeverity(pct);
-  const countdown = formatCountdown(metric.resetAt);
+  const countdown = formatCountdown(metric.resetAt, nowMs);
   const absReset = formatAbsoluteTime(metric.resetAt);
 
   return (

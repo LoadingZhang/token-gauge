@@ -62,22 +62,46 @@ function mapPoolLabel(poolType: string): string {
   return poolType || '配额池';
 }
 
+function hasPercentagePool(info: GeminiUsageInfo): boolean {
+  return Array.isArray(info.pools) && info.pools.some((pool) => typeof pool?.percentageUsed === 'number');
+}
+
 function findUsageInfo(payload: unknown): GeminiUsageInfo | undefined {
-  const chunks = Array.isArray(payload) ? payload : [payload];
-  for (const chunk of chunks) {
-    if (!chunk || typeof chunk !== 'object') continue;
-    const data = (chunk as Record<string, unknown>).data;
-    if (!data || typeof data !== 'object') continue;
-    const viewer = (data as Record<string, unknown>).viewer;
-    if (!viewer || typeof viewer !== 'object') continue;
-    const rpcs = (viewer as Record<string, unknown>).rpcs;
-    if (!rpcs || typeof rpcs !== 'object') continue;
-    const getUsageInfo = (rpcs as Record<string, unknown>).getUsageInfo;
-    if (getUsageInfo && typeof getUsageInfo === 'object') {
-      return getUsageInfo as GeminiUsageInfo;
+  const queue: unknown[] = Array.isArray(payload) ? [...payload] : [payload];
+  const visited = new Set<unknown>();
+  let fallback: GeminiUsageInfo | undefined;
+
+  // Breadth-first search so top-level fragments (e.g. viewer.rpcs / viewer.if_can_see_usage_limits.rpcs)
+  // are inspected before nested sub-fragments (e.g. if_extra_usage_enabled) that omit percentageUsed.
+  while (queue.length > 0) {
+    const node = queue.shift();
+    if (!node || typeof node !== 'object' || visited.has(node)) continue;
+    visited.add(node);
+
+    if (Array.isArray(node)) {
+      for (const item of node) {
+        if (item && typeof item === 'object') queue.push(item);
+      }
+      continue;
+    }
+
+    const record = node as Record<string, unknown>;
+    const candidate = record.getUsageInfo;
+    if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) {
+      const info = candidate as GeminiUsageInfo;
+      if (hasPercentagePool(info)) return info;
+      if (!fallback && Array.isArray(info.pools)) fallback = info;
+    }
+
+    for (const [key, value] of Object.entries(record)) {
+      if (key === 'getUsageInfo') continue;
+      if (value && typeof value === 'object') {
+        queue.push(value);
+      }
     }
   }
-  return undefined;
+
+  return fallback;
 }
 
 // The usage page embeds the same GraphQL data for its initial render.
@@ -130,7 +154,7 @@ export function parseGeminiWebQuota(
       ...baseResult,
       status: 'unauthenticated',
       metrics: [],
-      errorMessage: '未获取到 Gemini Web 用量信息，请确认已在 Edge 登录 gemini.google.com。',
+      errorMessage: '未获取到 Gemini Web 用量信息，请确认已在当前浏览器登录 gemini.google.com。',
     };
   }
 
@@ -248,7 +272,7 @@ export const geminiWebProvider: ChannelProvider = {
           status: 'unauthenticated',
           metrics: [],
           loginUrl: GEMINI_ORIGIN,
-          errorMessage: 'Gemini Web 未登录或会话已过期，请先在 Edge 打开 gemini.google.com 登录。',
+          errorMessage: 'Gemini Web 未登录或会话已过期，请先在当前浏览器打开 gemini.google.com 登录。',
           updatedAt: now,
         };
       }

@@ -90,7 +90,7 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
 };
 
 export type RuntimeRequest =
-  | { type: 'GET_USAGE'; forceRefresh?: boolean; channelId?: ChannelId }
+  | { type: 'GET_USAGE'; forceRefresh?: boolean; cacheOnly?: boolean; channelId?: ChannelId }
   | { type: 'GET_SETTINGS' }
   | { type: 'SAVE_SETTINGS'; settings: ExtensionSettings }
   | {

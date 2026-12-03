@@ -16,6 +16,7 @@ interface ChannelCardProps {
   result: ChannelUsageResult;
   developerMode: boolean;
   refreshing: boolean;
+  nowMs?: number;
   onRefresh: (channelId: ChannelId) => void;
   onOpenSettings: () => void;
 }
@@ -57,6 +58,7 @@ export function ChannelCard({
   result,
   developerMode,
   refreshing,
+  nowMs,
   onRefresh,
   onOpenSettings,
 }: ChannelCardProps) {
@@ -130,7 +132,7 @@ export function ChannelCard({
 
               <div className="space-y-2">
                 {group.items.map((metric) => (
-                  <QuotaBar key={metric.id} metric={metric} />
+                  <QuotaBar key={metric.id} metric={metric} nowMs={nowMs} />
                 ))}
               </div>
             </div>

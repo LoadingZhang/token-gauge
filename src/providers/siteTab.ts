@@ -21,7 +21,12 @@ export async function runInSiteTab<T>(
     }
     if (tab?.id === undefined) return undefined;
     const current = await chrome.tabs.get(tab.id);
-    if (!current.url || new URL(current.url).origin !== origin) return undefined;
+    if (!current.url) return undefined;
+    try {
+      if (new URL(current.url).origin !== origin) return undefined;
+    } catch {
+      return undefined;
+    }
     const results = await chrome.scripting.executeScript({
       target: { tabId: tab.id },
       world: 'ISOLATED',
@@ -40,6 +45,7 @@ async function waitForTabComplete(tabId: number): Promise<void> {
     const cleanup = () => {
       clearTimeout(timeout);
       chrome.tabs.onUpdated.removeListener(onUpdated);
+      chrome.tabs.onRemoved?.removeListener(onRemoved);
     };
     const onUpdated = (id: number, info: chrome.tabs.TabChangeInfo) => {
       if (id === tabId && info.status === 'complete') {
@@ -47,11 +53,18 @@ async function waitForTabComplete(tabId: number): Promise<void> {
         resolve();
       }
     };
+    const onRemoved = (id: number) => {
+      if (id === tabId) {
+        cleanup();
+        reject(new Error('临时查询标签页已关闭，请打开对应网页后刷新。'));
+      }
+    };
     const timeout = setTimeout(() => {
       cleanup();
       reject(new Error('等待已登录页面加载超时，请打开对应网页后刷新。'));
     }, 15_000);
     chrome.tabs.onUpdated.addListener(onUpdated);
+    chrome.tabs.onRemoved?.addListener(onRemoved);
     void chrome.tabs.get(tabId).then(tab => {
       if (tab.status === 'complete') {
         cleanup();

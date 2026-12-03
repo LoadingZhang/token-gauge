@@ -1,4 +1,4 @@
-import { loadSettings, saveSettings } from '../utils/storage';
+import { updateSettingsAtomic } from '../utils/storage';
 
 const GEMINI_GRAPHQL_PATTERN =
   'https://gemini.google.com/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeQuery*';
@@ -90,55 +90,48 @@ export function extractCapturedPatch(
   return null;
 }
 
-let writeQueue: Promise<void> = Promise.resolve();
-
 function applyPatchToStorage(patch: CapturedPatch): void {
-  writeQueue = writeQueue
-    .then(async () => {
-      const current = await loadSettings();
-      let changed = false;
+  void updateSettingsAtomic((current) => {
+    let changed = false;
 
-      if (patch.antigravity) {
-        if (
-          patch.antigravity.authUser &&
-          patch.antigravity.authUser !== current.antigravity.authUser
-        ) {
-          current.antigravity.authUser = patch.antigravity.authUser;
-          changed = true;
-        }
-        if (
-          patch.antigravity.apiKey &&
-          patch.antigravity.apiKey !== current.antigravity.apiKey
-        ) {
-          current.antigravity.apiKey = patch.antigravity.apiKey;
-          changed = true;
-        }
+    if (patch.antigravity) {
+      if (
+        patch.antigravity.authUser &&
+        patch.antigravity.authUser !== current.antigravity.authUser
+      ) {
+        current.antigravity.authUser = patch.antigravity.authUser;
+        changed = true;
       }
+      if (
+        patch.antigravity.apiKey &&
+        patch.antigravity.apiKey !== current.antigravity.apiKey
+      ) {
+        current.antigravity.apiKey = patch.antigravity.apiKey;
+        changed = true;
+      }
+    }
 
-      if (patch.geminiWeb) {
-        if (
-          patch.geminiWeb.querySignature &&
-          patch.geminiWeb.querySignature !== current.geminiWeb.querySignature
-        ) {
-          current.geminiWeb.querySignature = patch.geminiWeb.querySignature;
-          changed = true;
-        }
-        if (
-          patch.geminiWeb.extHeaderBin &&
-          patch.geminiWeb.extHeaderBin !== current.geminiWeb.extHeaderBin
-        ) {
-          current.geminiWeb.extHeaderBin = patch.geminiWeb.extHeaderBin;
-          changed = true;
-        }
+    if (patch.geminiWeb) {
+      if (
+        patch.geminiWeb.querySignature &&
+        patch.geminiWeb.querySignature !== current.geminiWeb.querySignature
+      ) {
+        current.geminiWeb.querySignature = patch.geminiWeb.querySignature;
+        changed = true;
       }
+      if (
+        patch.geminiWeb.extHeaderBin &&
+        patch.geminiWeb.extHeaderBin !== current.geminiWeb.extHeaderBin
+      ) {
+        current.geminiWeb.extHeaderBin = patch.geminiWeb.extHeaderBin;
+        changed = true;
+      }
+    }
 
-      if (changed) {
-        await saveSettings(current);
-      }
-    })
-    .catch(() => {
-      // Passive sync should never interrupt normal requests.
-    });
+    return changed ? current : null;
+  }).catch(() => {
+    // Passive sync should never interrupt normal requests.
+  });
 }
 
 /**

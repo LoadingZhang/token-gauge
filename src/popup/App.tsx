@@ -1,5 +1,5 @@
 import { Activity, ArrowLeft, RefreshCw, Settings } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { sortResultsByChannelOrder } from '../providers/registry';
 import {
   ChannelId,
@@ -35,29 +35,100 @@ function sendRuntimeMessage<T>(msg: RuntimeRequest): Promise<T> {
   });
 }
 
+function getEnabledChannelIds(settings: ExtensionSettings): ChannelId[] {
+  return settings.channelOrder.filter((id) => settings.enabledChannels[id] !== false);
+}
+
+function upsertChannelResult(
+  prev: ChannelUsageResult[],
+  incoming: ChannelUsageResult,
+  targetSettings: ExtensionSettings,
+): ChannelUsageResult[] {
+  const next = prev.filter(
+    (item) =>
+      item.channelId !== incoming.channelId &&
+      targetSettings.enabledChannels[item.channelId as ChannelId] !== false,
+  );
+  if (targetSettings.enabledChannels[incoming.channelId as ChannelId] !== false) {
+    next.push(incoming);
+  }
+  return sortResultsByChannelOrder(next, targetSettings.channelOrder);
+}
+
 export default function App() {
   const [view, setView] = useState<'dashboard' | 'settings'>('dashboard');
   const [results, setResults] = useState<ChannelUsageResult[]>([]);
   const [settings, setSettings] = useState<ExtensionSettings>(DEFAULT_SETTINGS);
-  const [loadingAll, setLoadingAll] = useState(false);
-  const [loadingChannel, setLoadingChannel] = useState<ChannelId | null>(null);
+  const [loadingChannels, setLoadingChannels] = useState<Set<ChannelId>>(() => new Set());
   const [globalError, setGlobalError] = useState<string | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const mountedRef = useRef(true);
+  const settingsRef = useRef<ExtensionSettings>(DEFAULT_SETTINGS);
+  const channelReqSeqRef = useRef<Partial<Record<ChannelId, number>>>({});
 
-  const fetchAll = useCallback(async (forceRefresh: boolean) => {
-    setLoadingAll(true);
-    setGlobalError(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 30_000);
+    return () => {
+      mountedRef.current = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+
+  const refreshChannel = useCallback(async (channelId: ChannelId) => {
+    const seq = (channelReqSeqRef.current[channelId] ?? 0) + 1;
+    channelReqSeqRef.current[channelId] = seq;
+
+    setLoadingChannels((prev) => {
+      const next = new Set(prev);
+      next.add(channelId);
+      return next;
+    });
+
     try {
-      const data = await sendRuntimeMessage<ChannelUsageResult[]>({
+      const updated = await sendRuntimeMessage<ChannelUsageResult[]>({
         type: 'GET_USAGE',
-        forceRefresh,
+        channelId,
+        forceRefresh: true,
       });
-      setResults(data);
+      if (!mountedRef.current || channelReqSeqRef.current[channelId] !== seq) return;
+      const fresh = updated.find((item) => item.channelId === channelId);
+      if (fresh) {
+        setResults((prev) => upsertChannelResult(prev, fresh, settingsRef.current));
+      } else {
+        setResults(updated);
+      }
+      setNowMs(Date.now());
     } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : '拉取用量失败');
+      if (!mountedRef.current || channelReqSeqRef.current[channelId] !== seq) return;
+      setGlobalError(err instanceof Error ? err.message : '刷新渠道失败');
     } finally {
-      setLoadingAll(false);
+      if (mountedRef.current && channelReqSeqRef.current[channelId] === seq) {
+        setLoadingChannels((prev) => {
+          if (!prev.has(channelId)) return prev;
+          const next = new Set(prev);
+          next.delete(channelId);
+          return next;
+        });
+      }
     }
   }, []);
+
+  const fetchAll = useCallback(
+    async (targetSettings: ExtensionSettings = settingsRef.current) => {
+      setGlobalError(null);
+      const enabledIds = getEnabledChannelIds(targetSettings);
+      if (enabledIds.length === 0) {
+        setResults([]);
+        return;
+      }
+      // Refresh each enabled channel independently so slow channels never block fast ones.
+      await Promise.allSettled(enabledIds.map((id) => refreshChannel(id)));
+    },
+    [refreshChannel],
+  );
 
   useEffect(() => {
     let active = true;
@@ -65,15 +136,16 @@ export default function App() {
       try {
         const [loadedSettings, cached] = await Promise.all([
           sendRuntimeMessage<ExtensionSettings>({ type: 'GET_SETTINGS' }),
-          sendRuntimeMessage<ChannelUsageResult[]>({ type: 'GET_USAGE', forceRefresh: false }),
+          sendRuntimeMessage<ChannelUsageResult[]>({ type: 'GET_USAGE', cacheOnly: true }),
         ]);
         if (!active) return;
+        settingsRef.current = loadedSettings;
         setSettings(loadedSettings);
         if (cached.length > 0) {
           setResults(cached);
         }
         // Silently refresh live data right after showing cached snapshot
-        await fetchAll(true);
+        await fetchAll(loadedSettings);
       } catch (err) {
         if (!active) return;
         setGlobalError(err instanceof Error ? err.message : '初始化失败');
@@ -85,20 +157,8 @@ export default function App() {
   }, [fetchAll]);
 
   const handleRefreshSingle = async (channelId: ChannelId) => {
-    setLoadingChannel(channelId);
     setGlobalError(null);
-    try {
-      const updated = await sendRuntimeMessage<ChannelUsageResult[]>({
-        type: 'GET_USAGE',
-        channelId,
-        forceRefresh: true,
-      });
-      setResults(updated);
-    } catch (err) {
-      setGlobalError(err instanceof Error ? err.message : '刷新渠道失败');
-    } finally {
-      setLoadingChannel(null);
-    }
+    await refreshChannel(channelId);
   };
 
   const handleSaveSettings = async (next: ExtensionSettings) => {
@@ -106,6 +166,7 @@ export default function App() {
       type: 'SAVE_SETTINGS',
       settings: next,
     });
+    settingsRef.current = saved;
     setSettings(saved);
     setResults((prev) =>
       sortResultsByChannelOrder(
@@ -114,8 +175,10 @@ export default function App() {
       ),
     );
     setView('dashboard');
-    await fetchAll(true);
+    await fetchAll(saved);
   };
+
+  const loadingAll = loadingChannels.size > 0;
 
   const handleTestTencent = (
     secretId: string,
@@ -168,11 +231,18 @@ export default function App() {
               {view === 'dashboard' ? '模型 Token 调用率' : '渠道与凭证设置'}
             </h1>
             <p className="text-[10px] text-slate-400 dark:text-slate-500">
-              {view === 'dashboard'
-                ? `已连接 ${summary.activeCount}/${summary.totalCount} 个渠道${
-                    summary.maxLabel ? ` · 峰值 ${formatPercent(summary.maxPercent)}` : ''
-                  }`
-                : '配置渠道开关、展示顺序与腾讯云 API 密钥'}
+              {view === 'dashboard' ? (
+                <>
+                  已连接 {summary.activeCount}/{summary.totalCount} 个渠道
+                  {summary.maxLabel && (
+                    <span title={summary.maxLabel}>
+                      {' · '}峰值 {formatPercent(summary.maxPercent)}
+                    </span>
+                  )}
+                </>
+              ) : (
+                '配置渠道开关、展示顺序与腾讯云 API 密钥'
+              )}
             </p>
           </div>
         </div>
@@ -182,7 +252,7 @@ export default function App() {
             <>
               <button
                 type="button"
-                onClick={() => void fetchAll(true)}
+                onClick={() => void fetchAll()}
                 disabled={loadingAll}
                 title="全部刷新"
                 className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
@@ -236,7 +306,8 @@ export default function App() {
               key={orderedResults[0].channelId}
               result={orderedResults[0]}
               developerMode={settings.developerMode}
-              refreshing={loadingAll || loadingChannel === orderedResults[0].channelId}
+              refreshing={loadingChannels.has(orderedResults[0].channelId as ChannelId)}
+              nowMs={nowMs}
               onRefresh={(id) => void handleRefreshSingle(id)}
               onOpenSettings={() => setView('settings')}
             />
@@ -248,7 +319,8 @@ export default function App() {
                     key={item.channelId}
                     result={item}
                     developerMode={settings.developerMode}
-                    refreshing={loadingAll || loadingChannel === item.channelId}
+                    refreshing={loadingChannels.has(item.channelId as ChannelId)}
+                    nowMs={nowMs}
                     onRefresh={(id) => void handleRefreshSingle(id)}
                     onOpenSettings={() => setView('settings')}
                   />
@@ -260,7 +332,8 @@ export default function App() {
                     key={item.channelId}
                     result={item}
                     developerMode={settings.developerMode}
-                    refreshing={loadingAll || loadingChannel === item.channelId}
+                    refreshing={loadingChannels.has(item.channelId as ChannelId)}
+                    nowMs={nowMs}
                     onRefresh={(id) => void handleRefreshSingle(id)}
                     onOpenSettings={() => setView('settings')}
                   />

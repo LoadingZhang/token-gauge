@@ -5,16 +5,18 @@ import {
 } from '../providers/registry';
 import { tencentTokenHubProvider } from '../providers/tencentTokenHub';
 import {
+  ChannelId,
   ChannelUsageResult,
   DEFAULT_SETTINGS,
+  ExtensionSettings,
   RuntimeRequest,
   RuntimeResponse,
 } from '../types/usage';
 import {
   loadCachedUsage,
   loadSettings,
-  saveCachedUsage,
-  saveSettings,
+  updateCachedUsageAtomic,
+  updateSettingsAtomic,
 } from '../utils/storage';
 import { registerAutoCaptureListeners } from './autoCapture';
 import { ensureHeaderRules } from './dnr';
@@ -41,6 +43,18 @@ chrome.runtime.onStartup.addListener(() => {
   void initRulesOnce();
 });
 
+function filterAndOrderEnabled(
+  results: ChannelUsageResult[],
+  settings: ExtensionSettings,
+): ChannelUsageResult[] {
+  return sortResultsByChannelOrder(
+    results.filter(
+      (item) => settings.enabledChannels[item.channelId as ChannelId] !== false,
+    ),
+    settings.channelOrder,
+  );
+}
+
 async function handleRequest(message: RuntimeRequest): Promise<RuntimeResponse> {
   await initRulesOnce();
 
@@ -51,8 +65,23 @@ async function handleRequest(message: RuntimeRequest): Promise<RuntimeResponse> 
     }
 
     case 'SAVE_SETTINGS': {
-      await saveSettings(message.settings);
-      return { ok: true, data: message.settings };
+      // Preserve passively auto-captured Google client parameters that are not edited in the settings UI.
+      const saved = await updateSettingsAtomic((current) => ({
+        ...message.settings,
+        antigravity: {
+          ...message.settings.antigravity,
+          authUser: current.antigravity.authUser || message.settings.antigravity.authUser,
+          apiKey: current.antigravity.apiKey || message.settings.antigravity.apiKey,
+        },
+        geminiWeb: {
+          ...message.settings.geminiWeb,
+          querySignature:
+            current.geminiWeb.querySignature || message.settings.geminiWeb.querySignature,
+          extHeaderBin:
+            current.geminiWeb.extHeaderBin || message.settings.geminiWeb.extHeaderBin,
+        },
+      }));
+      return { ok: true, data: saved };
     }
 
     case 'TEST_TENCENT_CREDENTIALS': {
@@ -70,12 +99,14 @@ async function handleRequest(message: RuntimeRequest): Promise<RuntimeResponse> 
 
     case 'GET_USAGE': {
       const settings = await loadSettings();
+      if (message.cacheOnly && !message.channelId) {
+        const cached = await loadCachedUsage();
+        return { ok: true, data: filterAndOrderEnabled(cached, settings) };
+      }
+
       if (!message.forceRefresh && !message.channelId) {
         const cached = await loadCachedUsage();
-        const filtered = sortResultsByChannelOrder(
-          cached.filter((item) => settings.enabledChannels[item.channelId as keyof typeof settings.enabledChannels] !== false),
-          settings.channelOrder,
-        );
+        const filtered = filterAndOrderEnabled(cached, settings);
         if (filtered.length > 0) {
           return { ok: true, data: filtered };
         }
@@ -87,28 +118,37 @@ async function handleRequest(message: RuntimeRequest): Promise<RuntimeResponse> 
           return { ok: false, error: `未知渠道: ${message.channelId}` };
         }
         const single = await provider.fetchUsage(settings);
-        const existing = await loadCachedUsage();
-        const merged: ChannelUsageResult[] = [];
-        let replaced = false;
-        for (const item of existing) {
-          if (item.channelId === single.channelId) {
-            merged.push(single);
-            replaced = true;
-          } else {
-            merged.push(item);
+        const latestSettings = await loadSettings();
+        const ordered = await updateCachedUsageAtomic((existing) => {
+          const merged: ChannelUsageResult[] = [];
+          let replaced = false;
+          for (const item of existing) {
+            if (item.channelId === single.channelId) {
+              merged.push(single);
+              replaced = true;
+            } else {
+              merged.push(item);
+            }
           }
-        }
-        if (!replaced) merged.push(single);
-        const ordered = sortResultsByChannelOrder(merged, settings.channelOrder);
-        await saveCachedUsage(ordered);
+          if (!replaced) merged.push(single);
+          return sortResultsByChannelOrder(merged, latestSettings.channelOrder);
+        });
         return {
           ok: true,
-          data: ordered.map((item) => (item.channelId === single.channelId ? single : item)),
+          data: filterAndOrderEnabled(ordered, latestSettings).map((item) =>
+            item.channelId === single.channelId ? single : item,
+          ),
         };
       }
 
       const results = await fetchEnabledChannelsUsage(settings);
-      await saveCachedUsage(results);
+      await updateCachedUsageAtomic((existing) => {
+        const resultMap = new Map(results.map((item) => [item.channelId, item]));
+        const merged = existing
+          .filter((item) => !resultMap.has(item.channelId))
+          .concat(results);
+        return sortResultsByChannelOrder(merged, settings.channelOrder);
+      });
       return { ok: true, data: results };
     }
   }

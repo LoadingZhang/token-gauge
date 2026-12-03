@@ -176,6 +176,7 @@ export async function querySingleTencentProduct(
     method: 'POST',
     headers,
     body: payload,
+    signal: AbortSignal.timeout(15_000),
   });
 
   if (!response.ok) {
