@@ -7,13 +7,14 @@ describe('channel order normalization and sorting', () => {
   it('deduplicates, removes invalid IDs, and appends missing channels', () => {
     expect(
       normalizeChannelOrder(['tencent-tokenhub', 'unknown-id', 'tencent-tokenhub']),
-    ).toEqual(['tencent-tokenhub', 'antigravity', 'gemini-web', 'tencent-token']);
+    ).toEqual(['tencent-tokenhub', 'tencent-token', 'cursor', 'gemini-web', 'antigravity']);
 
     expect(normalizeChannelOrder(undefined)).toEqual([
-      'antigravity',
-      'gemini-web',
-      'tencent-tokenhub',
       'tencent-token',
+      'cursor',
+      'gemini-web',
+      'antigravity',
+      'tencent-tokenhub',
     ]);
   });
 
@@ -24,6 +25,7 @@ describe('channel order normalization and sorting', () => {
       'tencent-tokenhub',
       'antigravity',
       'tencent-token',
+      'cursor',
     ]);
   });
 
@@ -35,10 +37,17 @@ describe('channel order normalization and sorting', () => {
     expect(settings.enabledChannels).toEqual({
       antigravity: false,
       'gemini-web': true,
+      cursor: true,
       'tencent-tokenhub': false,
       'tencent-token': true,
     });
-    expect(settings.channelOrder).toEqual(['gemini-web', 'antigravity', 'tencent-tokenhub', 'tencent-token']);
+    expect(settings.channelOrder).toEqual([
+      'gemini-web',
+      'antigravity',
+      'tencent-tokenhub',
+      'tencent-token',
+      'cursor',
+    ]);
   });
 
   it('orders cached usage results according to channelOrder', () => {

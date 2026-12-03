@@ -15,6 +15,11 @@ export interface ProviderDeps {
     usageDate?: string;
     error?: string;
   } | undefined>;
+  cursorPageQuery?: (createIfMissing: boolean) => Promise<{
+    status: number;
+    payload?: unknown;
+    error?: string;
+  } | undefined>;
 }
 
 export interface ChannelProvider {

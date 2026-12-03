@@ -16,6 +16,7 @@ interface ChannelCardProps {
   result: ChannelUsageResult;
   developerMode: boolean;
   refreshing: boolean;
+  nowMs?: number;
   onRefresh: (channelId: ChannelId) => void;
   onOpenSettings: () => void;
 }
@@ -48,6 +49,7 @@ function groupMetrics(metrics: QuotaMetric[]): MetricGroup[] {
 const CHANNEL_ACCENTS: Record<string, string> = {
   antigravity: 'bg-indigo-500',
   'gemini-web': 'bg-sky-500',
+  cursor: 'bg-violet-500',
   'tencent-tokenhub': 'bg-teal-500',
   'tencent-token': 'bg-orange-500',
 };
@@ -56,6 +58,7 @@ export function ChannelCard({
   result,
   developerMode,
   refreshing,
+  nowMs,
   onRefresh,
   onOpenSettings,
 }: ChannelCardProps) {
@@ -129,7 +132,12 @@ export function ChannelCard({
 
               <div className="space-y-2">
                 {group.items.map((metric) => (
-                  <QuotaBar key={metric.id} metric={metric} showAmounts={result.channelId !== 'tencent-token'} />
+                  <QuotaBar
+                    key={metric.id}
+                    metric={metric}
+                    nowMs={nowMs}
+                    showAmounts={result.channelId !== 'tencent-token'}
+                  />
                 ))}
               </div>
             </div>

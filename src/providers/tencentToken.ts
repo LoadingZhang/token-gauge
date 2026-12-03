@@ -127,10 +127,22 @@ export function parseTencentTokenQuota(
 }
 
 function isUnauthenticated(response: Response): boolean {
-  return response.status === 401 || response.status === 403 ||
+  if (
+    response.status === 401 ||
+    response.status === 403 ||
     response.type === 'opaqueredirect' ||
-    (response.status >= 300 && response.status < 400) ||
-    Boolean(response.url && new URL(response.url).origin !== TOKEN_ORIGIN);
+    (response.status >= 300 && response.status < 400)
+  ) {
+    return true;
+  }
+  if (response.url) {
+    try {
+      return new URL(response.url).origin !== TOKEN_ORIGIN;
+    } catch {
+      return false;
+    }
+  }
+  return false;
 }
 
 // This function is serialized by chrome.scripting; keep it self-contained.

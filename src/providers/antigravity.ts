@@ -161,9 +161,14 @@ export function parseAntigravityQuota(
 async function readGoogleSapisidCookies(reader: CookieReader): Promise<SapisidCookies> {
   const result: SapisidCookies = {};
   for (const url of COOKIE_URLS) {
-    if (!result.sapisid) result.sapisid = await reader.getCookie(url, 'SAPISID');
-    if (!result.sapisid1p) result.sapisid1p = await reader.getCookie(url, '__Secure-1PAPISID');
-    if (!result.sapisid3p) result.sapisid3p = await reader.getCookie(url, '__Secure-3PAPISID');
+    const [sapisid, sapisid1p, sapisid3p] = await Promise.all([
+      result.sapisid ? Promise.resolve(result.sapisid) : reader.getCookie(url, 'SAPISID'),
+      result.sapisid1p ? Promise.resolve(result.sapisid1p) : reader.getCookie(url, '__Secure-1PAPISID'),
+      result.sapisid3p ? Promise.resolve(result.sapisid3p) : reader.getCookie(url, '__Secure-3PAPISID'),
+    ]);
+    result.sapisid = sapisid;
+    result.sapisid1p = sapisid1p;
+    result.sapisid3p = sapisid3p;
     if (result.sapisid && result.sapisid1p && result.sapisid3p) break;
   }
   return result;
@@ -203,7 +208,8 @@ export const antigravityProvider: ChannelProvider = {
     );
 
     try {
-      const apiKey = settings.antigravity.apiKey.trim() || await getDiscoveredKey(fetchFn, !deps.fetchFn);
+      const configuredApiKey = settings.antigravity.apiKey.trim();
+      const apiKey = configuredApiKey || await getDiscoveredKey(fetchFn, !deps.fetchFn);
       if (!apiKey) {
         return {
           channelId: 'antigravity', channelName: 'Antigravity', status: 'error', metrics: [],
@@ -226,15 +232,23 @@ export const antigravityProvider: ChannelProvider = {
         signal: AbortSignal.timeout(15_000),
       });
 
+      if (!configuredApiKey && (response.status === 400 || response.status === 401 || response.status === 403)) {
+        // Invalidate cached discovered key so the next refresh can pick up a rotated client key.
+        discoveredKeyPromise = undefined;
+      }
+
       if (response.status === 401 || response.status === 403) {
+        const text = await response.text().catch(() => '');
+        const authUser = settings.antigravity.authUser || '0';
         return {
           channelId: 'antigravity',
           channelName: 'Antigravity',
           status: 'unauthenticated',
           metrics: [],
           loginUrl: ANTIGRAVITY_ORIGIN,
-          errorMessage: `Google 会话已过期或未授权 (${response.status})，请重新登录 Antigravity。`,
+          errorMessage: `Google 会话已过期或未授权 (${response.status}，authUser=${authUser})，请重新登录 Antigravity。${text ? `\n详情: ${text.slice(0, 180)}` : ''}`,
           updatedAt: now,
+          rawPayload: { status: response.status, authUser, body: text },
         };
       }
 

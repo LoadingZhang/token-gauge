@@ -11,6 +11,7 @@ import {
 
 interface QuotaBarProps {
   metric: QuotaMetric;
+  nowMs?: number;
   showAmounts?: boolean;
 }
 
@@ -26,10 +27,10 @@ const TEXT_COLORS = {
   danger: 'text-rose-600 dark:text-rose-400',
 };
 
-export function QuotaBar({ metric, showAmounts = true }: QuotaBarProps) {
+export function QuotaBar({ metric, nowMs, showAmounts = true }: QuotaBarProps) {
   const pct = clampPercent(metric.usedPercent);
   const severity = getUsageSeverity(pct);
-  const countdown = formatCountdown(metric.resetAt);
+  const countdown = formatCountdown(metric.resetAt, nowMs);
   const absReset = formatAbsoluteTime(metric.resetAt);
 
   return (
@@ -60,7 +61,7 @@ export function QuotaBar({ metric, showAmounts = true }: QuotaBarProps) {
               title="当日费用占本月总额度的百分比"
               className="inline-flex items-center rounded-full bg-sky-50 px-2 py-0.5 text-[10px] font-medium tabular-nums text-sky-700 ring-1 ring-inset ring-sky-200/70 dark:bg-sky-950/60 dark:text-sky-300 dark:ring-sky-800/60"
             >
-              {metric.dailyUsage.date === shanghaiDate() ? '今日' : metric.dailyUsage.date}
+              {metric.dailyUsage.date === shanghaiDate(nowMs) ? '今日' : metric.dailyUsage.date}
               {' '}
               {metric.dailyUsage.usedPercent > 100
                 ? `${metric.dailyUsage.usedPercent.toLocaleString('zh-CN', { maximumFractionDigits: 1 })}%`

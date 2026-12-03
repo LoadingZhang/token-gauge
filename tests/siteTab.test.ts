@@ -59,4 +59,34 @@ describe('runInSiteTab', () => {
     expect(api.scripting.executeScript).not.toHaveBeenCalled();
     expect(api.tabs.remove).toHaveBeenCalledWith(10);
   });
+
+  it('rejects immediately if the temporary tab is closed before loading completes', async () => {
+    let onRemovedHandler: ((tabId: number) => void) | undefined;
+    const api = {
+      tabs: {
+        query: vi.fn().mockResolvedValue([]),
+        get: vi.fn().mockResolvedValue({ id: 10, status: 'loading', url: `${origin}/` }),
+        create: vi.fn().mockResolvedValue({ id: 10, status: 'loading', url: `${origin}/` }),
+        remove: vi.fn().mockResolvedValue(undefined),
+        onUpdated: { addListener: vi.fn(), removeListener: vi.fn() },
+        onRemoved: {
+          addListener: vi.fn((fn: (tabId: number) => void) => {
+            onRemovedHandler = fn;
+          }),
+          removeListener: vi.fn(),
+        },
+      },
+      scripting: { executeScript: vi.fn() },
+    };
+    vi.stubGlobal('chrome', api);
+
+    const promise = runInSiteTab(origin, async () => ({ status: 200 }), true);
+    await Promise.resolve();
+    await Promise.resolve();
+    onRemovedHandler?.(10);
+
+    await expect(promise).rejects.toThrow('临时查询标签页已关闭');
+    expect(api.tabs.onUpdated.removeListener).toHaveBeenCalled();
+    expect(api.tabs.onRemoved.removeListener).toHaveBeenCalled();
+  });
 });

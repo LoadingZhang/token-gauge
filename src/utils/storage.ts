@@ -60,6 +60,9 @@ export function mergeSettings(
   };
 }
 
+let settingsWriteQueue: Promise<unknown> = Promise.resolve();
+let cacheWriteQueue: Promise<unknown> = Promise.resolve();
+
 export async function loadSettings(): Promise<ExtensionSettings> {
   const res = await chrome.storage.local.get(SETTINGS_KEY);
   return mergeSettings(res[SETTINGS_KEY] as Partial<ExtensionSettings> | undefined);
@@ -67,6 +70,22 @@ export async function loadSettings(): Promise<ExtensionSettings> {
 
 export async function saveSettings(settings: ExtensionSettings): Promise<void> {
   await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+}
+
+export function updateSettingsAtomic(
+  updater: (current: ExtensionSettings) => ExtensionSettings | null | Promise<ExtensionSettings | null>,
+): Promise<ExtensionSettings> {
+  const task = settingsWriteQueue.then(async () => {
+    const current = await loadSettings();
+    const next = await updater(current);
+    if (next) {
+      await saveSettings(next);
+      return next;
+    }
+    return current;
+  });
+  settingsWriteQueue = task.catch(() => {});
+  return task;
 }
 
 export async function loadCachedUsage(): Promise<ChannelUsageResult[]> {
@@ -79,4 +98,17 @@ export async function saveCachedUsage(results: ChannelUsageResult[]): Promise<vo
   // Strip rawPayload before persisting to keep chrome.storage.local lightweight.
   const sanitized = results.map(({ rawPayload: _raw, ...rest }) => rest);
   await chrome.storage.local.set({ [CACHE_KEY]: sanitized });
+}
+
+export function updateCachedUsageAtomic(
+  updater: (existing: ChannelUsageResult[]) => ChannelUsageResult[],
+): Promise<ChannelUsageResult[]> {
+  const task = cacheWriteQueue.then(async () => {
+    const existing = await loadCachedUsage();
+    const next = updater(existing);
+    await saveCachedUsage(next);
+    return next;
+  });
+  cacheWriteQueue = task.catch(() => {});
+  return task;
 }

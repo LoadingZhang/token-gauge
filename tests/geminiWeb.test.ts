@@ -109,6 +109,56 @@ describe('parseGeminiWebQuota', () => {
     const res = parseGeminiWebQuota([{ data: { viewer: {} } }]);
     expect(res.status).toBe('unauthenticated');
   });
+
+  it('parses getUsageInfo nested under if_can_see_usage_limits and prefers pools with percentageUsed', () => {
+    const nestedPayload = [
+      {
+        data: {
+          viewer: {
+            if_can_see_usage_limits: {
+              if_extra_usage_enabled: {
+                rpcs: {
+                  getUsageInfo: {
+                    pools: [
+                      { poolType: 'GXU_FIVE_HOURLY', remainingCredits: '2372' },
+                      { poolType: 'GXU_WEEKLY', remainingCredits: '43117' },
+                    ],
+                  },
+                },
+              },
+              rpcs: {
+                getUsageInfo: {
+                  subscriptionTier: 'TIER1',
+                  pools: [
+                    {
+                      poolType: 'GXU_FIVE_HOURLY',
+                      percentageUsed: 0.01,
+                      gxu: { windowRefreshesAt: '2026-12-03T08:03:44.562592Z' },
+                    },
+                    {
+                      poolType: 'GXU_WEEKLY',
+                      percentageUsed: 0.10885356,
+                      gxu: { windowRefreshesAt: '2026-12-05T13:03:44.562715Z' },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+        path: [],
+      },
+    ];
+
+    const res = parseGeminiWebQuota(nestedPayload, 1796270500000);
+    expect(res.status).toBe('ok');
+    expect(res.tierBadge).toBe('TIER1');
+    expect(res.metrics).toHaveLength(2);
+    expect(res.metrics[0].id).toBe('GXU_FIVE_HOURLY');
+    expect(res.metrics[0].usedPercent).toBeCloseTo(1, 4);
+    expect(res.metrics[1].id).toBe('GXU_WEEKLY');
+    expect(res.metrics[1].usedPercent).toBeCloseTo(10.885356, 4);
+  });
 });
 
 describe('geminiWebProvider.fetchUsage', () => {
