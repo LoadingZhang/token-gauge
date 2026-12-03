@@ -45,6 +45,11 @@ const CHANNEL_META_MAP: Record<ChannelId, { id: ChannelId; name: string; desc: s
     name: 'Gemini Web',
     desc: '自动复用 Cookie 并同步参数',
   },
+  cursor: {
+    id: 'cursor',
+    name: 'Cursor',
+    desc: '复用 cursor.com 登录态，查看套餐与按需额度',
+  },
   'tencent-tokenhub': {
     id: 'tencent-tokenhub',
     name: '腾讯云 TokenHub',
@@ -248,7 +253,7 @@ export function SettingsView({
             Google 渠道登录态及客户端版本参数会在您正常浏览对应页面时自动同步，无需手工维护。
           </p>
           <p className="text-[11px] leading-relaxed text-slate-400 dark:text-slate-500">
-            鹅厂 Token请先在当前浏览器访问 token.woa.com 完成 OA 登录，即可查询本月已用费用占额度的百分比。
+            鹅厂 Token 请先在当前浏览器访问 token.woa.com 完成 OA 登录；Cursor 请先登录 cursor.com/dashboard/usage。
           </p>
         </section>
 

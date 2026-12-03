@@ -48,6 +48,7 @@ function groupMetrics(metrics: QuotaMetric[]): MetricGroup[] {
 const CHANNEL_ACCENTS: Record<string, string> = {
   antigravity: 'bg-indigo-500',
   'gemini-web': 'bg-sky-500',
+  cursor: 'bg-violet-500',
   'tencent-tokenhub': 'bg-teal-500',
   'tencent-token': 'bg-orange-500',
 };

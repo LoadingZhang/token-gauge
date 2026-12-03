@@ -13,6 +13,11 @@ export interface ProviderDeps {
     payload?: unknown;
     error?: string;
   } | undefined>;
+  cursorPageQuery?: (createIfMissing: boolean) => Promise<{
+    status: number;
+    payload?: unknown;
+    error?: string;
+  } | undefined>;
 }
 
 export interface ChannelProvider {

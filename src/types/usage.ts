@@ -1,4 +1,4 @@
-export type ChannelId = 'antigravity' | 'gemini-web' | 'tencent-tokenhub' | 'tencent-token';
+export type ChannelId = 'antigravity' | 'gemini-web' | 'cursor' | 'tencent-tokenhub' | 'tencent-token';
 
 export type TencentProductType = 'personal' | 'personal-hunyuan';
 
@@ -52,10 +52,11 @@ export interface ExtensionSettings {
 }
 
 export const DEFAULT_CHANNEL_ORDER: ChannelId[] = [
-  'antigravity',
-  'gemini-web',
-  'tencent-tokenhub',
   'tencent-token',
+  'cursor',
+  'gemini-web',
+  'antigravity',
+  'tencent-tokenhub',
 ];
 
 export const DEFAULT_TENCENT_REGION = 'ap-guangzhou';
@@ -67,7 +68,8 @@ export const DEFAULT_SETTINGS: ExtensionSettings = {
   enabledChannels: {
     antigravity: true,
     'gemini-web': true,
-    'tencent-tokenhub': true,
+    cursor: true,
+    'tencent-tokenhub': false,
     'tencent-token': true,
   },
   channelOrder: [...DEFAULT_CHANNEL_ORDER],

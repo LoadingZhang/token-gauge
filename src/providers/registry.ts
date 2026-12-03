@@ -1,15 +1,17 @@
 import { ChannelId, ChannelUsageResult, ExtensionSettings } from '../types/usage';
 import { antigravityProvider } from './antigravity';
+import { cursorProvider } from './cursor';
 import { geminiWebProvider } from './geminiWeb';
 import { tencentTokenHubProvider } from './tencentTokenHub';
 import { tencentTokenProvider } from './tencentToken';
 import { ChannelProvider, ProviderDeps } from './types';
 
 export const CHANNEL_PROVIDERS: ChannelProvider[] = [
-  antigravityProvider,
-  geminiWebProvider,
-  tencentTokenHubProvider,
   tencentTokenProvider,
+  cursorProvider,
+  geminiWebProvider,
+  antigravityProvider,
+  tencentTokenHubProvider,
 ];
 
 export function getProviderById(channelId: ChannelId): ChannelProvider | undefined {
